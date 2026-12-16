@@ -651,29 +651,37 @@ $('createRoom').onclick=()=>{
 };
 $('joinRoom').onclick=async()=>{
   closeOnline();
-  if(!window.Peer){onlineStatus('オンライン接続ライブラリを読み込めません。');return;}
+  if(!window.Peer){onlineStatus('オンライン接続ライブラリを読み込めません。再読み込みしてください。');return;}
   const code=$('joinCode').value.trim(),name=$('onlineName').value.trim()||'参加者';
-  if(!/^\d{6}$/.test(code)){onlineStatus('6桁の接続コードを入力してください。');return;}
-  startOnlineAttempt('join','接続コードを確認しています…');
-  let room;
+  if(!/^\\d{6}$/.test(code)){onlineStatus('6桁の接続コードを入力してください。');return;}
+  startOnlineAttempt('join','サーバー確認と接続準備を並行しています…');
+  let conn=null,peerReady=false,roomReady=false,settled=false;
+  const timeout=(promise,ms,label)=>Promise.race([promise,new Promise((_,reject)=>setTimeout(()=>reject(new Error(label+'に時間がかかっています。再試行してください。')),ms))]);
   try{
-    room=await roomApi('/join/'+code,{method:'GET'});
-  }catch(error){
-    finishOnlineAttempt('参加できません：'+error.message);
-    return;
-  }
-  onlinePeer=new Peer();
-  onlinePeer.on('open',id=>{
-    onlineMyId=id;
-    const conn=onlinePeer.connect(room.peerId);
-    onlineConns.set('host',conn);
-    conn.on('open',()=>{
-      conn.send({type:'join',name});
-      $('roomPanel').classList.remove('hidden');
-      $('roomCode').textContent=code;
-      $('leaveRoom').classList.remove('hidden');
-      finishOnlineAttempt('参加しました。主催者の開始を待っています。');
+    // Cloudflareへのルーム照会とPeerJSの起動を並行し、待ち時間を短縮する。
+    const peerReadyPromise=new Promise((resolve,reject)=>{
+      onlinePeer=new Peer(undefined,{debug:0});
+      onlinePeer.on('open',id=>{onlineMyId=id;peerReady=true;resolve(id);});
+      onlinePeer.on('error',e=>{if(!peerReady)reject(new Error('PeerJS '+e.type));else onlineStatus('接続エラー：'+e.type);});
     });
+    const roomPromise=roomApi('/join/'+code,{method:'GET'}).then(room=>{roomReady=true;return room;});
+    const [room,id]=await Promise.all([
+      timeout(roomPromise,8000,'ルーム情報の取得'),
+      timeout(peerReadyPromise,12000,'PeerJSの起動')
+    ]);
+    onlineStatus('主催者の端末に接続しています…');
+    conn=onlinePeer.connect(room.peerId,{reliable:true});
+    onlineConns.set('host',conn);
+    await timeout(new Promise((resolve,reject)=>{
+      conn.on('open',resolve);
+      conn.on('error',e=>reject(new Error('相手との接続エラー：'+e.type)));
+    }),12000,'主催者への接続');
+    if(settled)return;
+    conn.send({type:'join',name});
+    $('roomPanel').classList.remove('hidden');
+    $('roomCode').textContent=code;
+    $('leaveRoom').classList.remove('hidden');
+    finishOnlineAttempt('参加しました。主催者の開始を待っています。');
     conn.on('data',data=>{
       if(data.type==='full'){onlineStatus('このルームは満員です（最大10人）。');return;}
       if(data.type==='welcome'||data.type==='players'){onlinePlayers=data.players;onlineList();}
@@ -682,11 +690,13 @@ $('joinRoom').onclick=async()=>{
     });
     conn.on('error',e=>onlineStatus('相手との通信エラー：'+e.type+'。通信環境を確認してください。'));
     conn.on('close',()=>onlineStatus('主催者との接続が切れました。'));
-  });
-  onlinePeer.on('error',e=>{
-    finishOnlineAttempt('接続エラー：'+e.type+'。接続コードと通信環境を確認してください。');
+  }catch(error){
+    settled=true;
+    finishOnlineAttempt('参加できません：'+error.message);
     $('onlineRetry').classList.remove('hidden');
-  });
+    if(onlinePeer){onlinePeer.destroy();onlinePeer=null;}
+    onlineConns.clear();
+  }
 };
 $('onlineStart').onclick=()=>{if(!onlineHost||onlinePlayers.length<2)return;onlineStarted=true;onlineAnswers={};onlineMySubmitted=false;$('onlinePrompt').textContent="旅先で聞いた発車メロディーを予想してください。";$('onlinePlay').classList.remove('hidden');$('onlineResults').classList.add('hidden');onlinePad.reset();$('onlineSong').value='';$('onlineSubmit').disabled=false;$('onlineSubmit').textContent='回答を送信';$('onlineReveal').classList.remove('hidden');broadcast({type:"start",q:{title:"旅先で発車メロディーを予想しよう",desc:"現地で聞いた音をもとに回答してください。"}});onlineList();};
 $('onlineSubmit').onclick=()=>{if(onlineMySubmitted)return;const chorus=Number($('onlineChorus').value),song=$('onlineSong').value.trim();if(!Number.isFinite(chorus)||chorus<=0){alert('コーラス数を入力してください。');return;}onlineMySubmitted=true;$('onlineSubmit').disabled=true;$('onlineSubmit').textContent='回答送信済み';const ans={chorus,song};if(onlineHost){onlineAnswers.host=ans;onlineList();if(Object.keys(onlineAnswers).length===onlinePlayers.length)revealOnline();}else{const conn=onlineConns.get('host');if(conn&&conn.open)conn.send({type:'submit',...ans});onlineStatus('回答を送信しました。結果発表を待っています。');}};
