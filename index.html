@@ -618,43 +618,62 @@ $('createRoom').onclick=()=>{
   onlineHost=true;
   onlineMyId='host';
   onlinePlayers=[{id:'host',name:$('onlineName').value.trim()||'主催者'}];
-  onlinePeer=new Peer();
-  startOnlineAttempt('create','ルームを作成しています…');
-  onlinePeer.on('open',async id=>{
-    try{
-      const room=await roomApi('/create',{method:'POST',body:JSON.stringify({peerId:id})});
-      onlineRoomCode=room.code;
-      onlineOwnerToken=room.ownerToken;
-      $('roomCode').textContent=room.code;
-      $('roomPanel').classList.remove('hidden');
-      $('leaveRoom').classList.remove('hidden');
-      finishOnlineAttempt('ルーム作成完了。6桁コードを参加者に共有してください。');
-      onlineList();
-    }catch(error){
-      finishOnlineAttempt('ルーム作成に失敗しました：'+error.message);
-      $('onlineRetry').classList.remove('hidden');
-      if(onlinePeer){onlinePeer.destroy();onlinePeer=null;}
-      onlineHost=false;
-    }
-  });
-  onlinePeer.on('connection',conn=>{
-    if(onlinePlayers.length>=10){conn.on('open',()=>{conn.send({type:'full'});conn.close();});return;}
-    onlineConns.set(conn.peer,conn);
-    conn.on('open',()=>onlineStatus('参加者が接続しました。'));
-    conn.on('data',data=>handleHostData(conn,data));
-    conn.on('error',e=>onlineStatus('参加者との通信エラー：'+e.type));
-    conn.on('close',()=>{onlinePlayers=onlinePlayers.filter(p=>p.id!==conn.peer);onlineConns.delete(conn.peer);onlineList();});
-  });
-  onlinePeer.on('error',e=>{
-    finishOnlineAttempt('ルーム作成エラー：'+e.type+'。通信環境を確認してください。');
+  startOnlineAttempt('create','PeerJSサーバーに接続しています…');
+  let finished=false;
+  const fail=(message)=>{
+    if(finished)return;
+    finished=true;
+    finishOnlineAttempt(message);
     $('onlineRetry').classList.remove('hidden');
-  });
+    if(onlinePeer){onlinePeer.destroy();onlinePeer=null;}
+    onlineHost=false;
+  };
+  try{
+    onlinePeer=new Peer(undefined,{debug:0});
+    const peerTimer=setTimeout(()=>fail('PeerJSサーバーへの接続がタイムアウトしました。通信環境を確認してください。'),12000);
+    onlinePeer.on('open',async id=>{
+      if(finished)return;
+      clearTimeout(peerTimer);
+      onlineStatus('ルーム情報をサーバーに登録しています…');
+      let roomTimer;
+      try{
+        const room=await Promise.race([
+          roomApi('/create',{method:'POST',body:JSON.stringify({peerId:id})}),
+          new Promise((_,reject)=>{roomTimer=setTimeout(()=>reject(new Error('サーバー登録がタイムアウトしました。')),10000);})
+        ]);
+        clearTimeout(roomTimer);
+        if(finished)return;
+        finished=true;
+        onlineRoomCode=room.code;
+        onlineOwnerToken=room.ownerToken;
+        $('roomCode').textContent=room.code;
+        $('roomPanel').classList.remove('hidden');
+        $('leaveRoom').classList.remove('hidden');
+        finishOnlineAttempt('ルーム作成完了。6桁コードを参加者に共有してください。');
+        onlineList();
+      }catch(error){
+        clearTimeout(roomTimer);
+        fail('ルーム作成に失敗しました：'+error.message);
+      }
+    });
+    onlinePeer.on('connection',conn=>{
+      if(onlinePlayers.length>=10){conn.on('open',()=>{conn.send({type:'full'});conn.close();});return;}
+      onlineConns.set(conn.peer,conn);
+      conn.on('open',()=>onlineStatus('参加者が接続しました。'));
+      conn.on('data',data=>handleHostData(conn,data));
+      conn.on('error',e=>onlineStatus('参加者との通信エラー：'+e.type));
+      conn.on('close',()=>{onlinePlayers=onlinePlayers.filter(p=>p.id!==conn.peer);onlineConns.delete(conn.peer);onlineList();});
+    });
+    onlinePeer.on('error',e=>fail('ルーム作成エラー：'+e.type+'。通信環境を確認してください。'));
+  }catch(error){
+    fail('ルーム作成エラー：'+error.message);
+  }
 };
 $('joinRoom').onclick=async()=>{
   closeOnline();
   if(!window.Peer){onlineStatus('オンライン接続ライブラリを読み込めません。再読み込みしてください。');return;}
   const code=$('joinCode').value.trim(),name=$('onlineName').value.trim()||'参加者';
-  if(!/^\\d{6}$/.test(code)){onlineStatus('6桁の接続コードを入力してください。');return;}
+  if(!/^\d{6}$/.test(code)){onlineStatus('6桁の接続コードを入力してください。');return;}
   startOnlineAttempt('join','サーバー確認と接続準備を並行しています…');
   let conn=null,peerReady=false,roomReady=false,settled=false;
   const timeout=(promise,ms,label)=>Promise.race([promise,new Promise((_,reject)=>setTimeout(()=>reject(new Error(label+'に時間がかかっています。再試行してください。')),ms))]);
