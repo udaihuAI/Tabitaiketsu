@@ -1,20 +1,26 @@
 {
   "name": "旅対決 | TABI TAIKETSU",
   "short_name": "旅対決",
-  "description": "発車メロディーのコーラス数を予想して対決するゲーム",
+  "description": "駅・番線ごとの発車メロディーを予想して楽しむ対決ゲーム。",
   "lang": "ja",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
   "background_color": "#07152d",
-  "theme_color": "#101c31",
+  "theme_color": "#477fe8",
   "icons": [
     {
       "src": "./icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
     }
   ]
 }
