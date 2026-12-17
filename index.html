@@ -630,7 +630,7 @@ function startOnlineAttempt(kind,label){if(onlineAttemptTimer)clearInterval(onli
 function finishOnlineAttempt(message){const sec=((performance.now()-onlineAttemptStarted)/1000).toFixed(1);if(onlineAttemptTimer){clearInterval(onlineAttemptTimer);onlineAttemptTimer=null;}$('onlineRetry').classList.add('hidden');$('onlineStatus').textContent=message+'（接続時間 '+sec+'秒）';}
 $('onlineRetry').onclick=()=>{const kind=onlineAttemptKind;$('onlineRetry').classList.add('hidden');if(kind==='create')$('createRoom').click();else if(kind==='join')$('joinRoom').click();};
 $('copyRoomCode').onclick=async()=>{const code=$('roomCode').textContent.trim();if(!code){$('copyRoomStatus').textContent='コピーする接続コードがありません。';return;}try{if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(code);}else{const field=document.createElement('textarea');field.value=code;field.style.position='fixed';field.style.opacity='0';document.body.appendChild(field);field.select();const copied=document.execCommand('copy');field.remove();if(!copied)throw new Error('copy failed');}$('copyRoomCode').textContent='コピーしました';$('copyRoomStatus').textContent='接続コードをコピーしました。相手に共有してください。';setTimeout(()=>$('copyRoomCode').textContent='接続コードをコピー',1800);}catch(e){$('copyRoomStatus').textContent='コピーできませんでした。接続コードを長押ししてコピーしてください。';}};
-$('createRoom').onclick=()=>{
+$('createRoom').onclick=async()=>{
   closeOnline();
   if(!window.Peer){onlineStatus('オンライン接続ライブラリを読み込めません。再読み込みしてください。');return;}
   onlineHost=true;
