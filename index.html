@@ -698,8 +698,8 @@ $('joinRoom').onclick=async()=>{
   const timeout=(promise,ms,label)=>Promise.race([promise,new Promise((_,reject)=>setTimeout(()=>reject(new Error(label+'に時間がかかっています。再試行してください。')),ms))]);
   try{
     // Cloudflareへのルーム照会とPeerJSの起動を並行し、待ち時間を短縮する。
+    const iceServers=await getMeteredIceServers();
     const peerReadyPromise=new Promise((resolve,reject)=>{
-      const iceServers=await getMeteredIceServers();
       onlinePeer=new Peer(undefined,{debug:0,config:{iceServers}});
       onlinePeer.on('open',id=>{onlineMyId=id;peerReady=true;resolve(id);});
       onlinePeer.on('error',e=>{if(!peerReady)reject(new Error('PeerJS '+e.type));else onlineStatus('接続エラー：'+e.type);});
