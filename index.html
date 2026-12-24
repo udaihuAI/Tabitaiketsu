@@ -616,9 +616,38 @@ function buildLocalNames(){const n=Number($('localCount').value);$('localNames')
 $('localCount').onchange=buildLocalNames;buildLocalNames();
 const localPad=buildNumericKeypad('localChorusKeypad','localChorus','localChorusDisplay');
 const onlinePad=buildNumericKeypad('onlineChorusKeypad','onlineChorus','onlineChorusDisplay');
-$('localStart').onclick=()=>{const names=[...document.querySelectorAll('.local-name')].map((x,i)=>x.value.trim()||'プレイヤー'+(i+1));localGame={players:names.map(name=>({name,score:undefined}))};localPos=0;$('localPlay').classList.remove('hidden');$('localResult').classList.add('hidden');$('localPrompt').textContent="旅先で聞いた発車メロディーを予想してください。順番に回答し、全員の回答後に各自で自己採点します。前の人の回答が見えないよう、端末を交代してください。";showLocalTurn();};
+$('localStart').onclick=()=>{const names=[...document.querySelectorAll('.local-name')].map((x,i)=>x.value.trim()||'プレイヤー'+(i+1));localGame={players:names.map(name=>({name,totalPoints:0,roundPoints:0,score:undefined}))};localPos=0;$('localPlay').classList.remove('hidden');$('localResult').classList.add('hidden');$('localPrompt').textContent="旅先で聞いた発車メロディーを予想してください。順番に回答し、全員の回答後に各自で自己採点します。前の人の回答が見えないよう、端末を交代してください。";showLocalTurn();};
 function showLocalTurn(){const p=localGame.players[localPos];$('localTurn').textContent=(localPos+1)+' / '+localGame.players.length+'　'+p.name+' の番';localPad.reset();$('localSong').value='';$('localSubmit').disabled=false;$('localSubmit').textContent='回答を確定して'+(localPos===localGame.players.length-1?'結果発表':'次の人へ');}
-function renderLocalReview(){$('localResult').classList.remove('hidden');$('localResult').innerHTML='<div class="eyebrow">SELF CHECK</div><h3>自己採点</h3><p class="muted">実際に聞いたメロディーと比べて、各自で判定してください。</p>'+localGame.players.map((p,i)=>'<div class="mp-box"><div class="rank-row"><b>'+safeText(p.name)+'</b><b>'+(p.score===undefined?'判定待ち':p.score+' / 100 pt')+'</b></div><p>予想：'+p.answer.chorus+'コーラス</p><p>曲名：'+safeText(p.answer.song||'未入力')+'</p>'+(p.score===undefined?'<div class="actions"><button data-local-judge="'+i+'" data-points="100" class="primary">正解</button><button data-local-judge="'+i+'" data-points="0">不正解</button></div>':'<p>自己判定：'+(p.score===100?'正解':'不正解')+'</p>')+'</div>').join('')+'<div id="localRank"></div><button id="localAgain" class="primary" '+(localGame.players.some(p=>p.score===undefined)?'disabled':'')+'>もう一度対戦</button>';$('localResult').querySelectorAll('[data-local-judge]').forEach(b=>b.onclick=()=>{const p=localGame.players[Number(b.dataset.localJudge)];if(p.score!==undefined)return;p.score=Number(b.dataset.points);p.chorusPoints=p.score;renderLocalReview();});if(localGame.players.every(p=>p.score!==undefined)){$('localRank').innerHTML='<h3>最終順位</h3>'+[...localGame.players].sort((a,b)=>b.score-a.score).map((p,i)=>'<div class="item"><b>'+(i+1)+'位 '+safeText(p.name)+'</b><b>'+p.score+'点</b></div>').join('');$('localAgain').disabled=false;$('localAgain').onclick=()=>$('localStart').click();}}
+function renderLocalReview(){
+  $('localResult').classList.remove('hidden');
+  $('localResult').innerHTML='<div class="eyebrow">ROUND RESULT</div><h3>答え合わせ</h3><p class="muted">実際のコーラス数を入力してください。ピタリ一致で100pt、0.5差で50pt、それ以外は0ptです。</p>'+
+  localGame.players.map((p,i)=>'<div class="mp-box"><div class="rank-row"><b>'+safeText(p.name)+'</b><b>'+(p.score===undefined?'判定待ち':p.roundPoints+' pt')+'</b></div><p>予想：'+p.answer.chorus+'コーラス</p><p>曲名：'+safeText(p.answer.song||'未入力')+'</p>'+
+  (p.score===undefined?'<div class="field"><label for="localActual'+i+'">実際のコーラス数</label><input id="localActual'+i+'" type="number" min="0" step="0.5" placeholder="例：3.5"></div><button data-local-judge="'+i+'" class="primary">答え合わせ</button>':'<p>実際：'+p.actualChorus+'コーラス ／ 今回：'+p.roundPoints+'pt</p><p>累計：'+p.totalPoints+'pt</p>')+'</div>').join('')+
+  '<div id="localRank"></div><button id="localAgain" class="primary" '+(localGame.players.some(p=>p.score===undefined)?'disabled':'')+'>次の対戦へ</button>';
+  $('localResult').querySelectorAll('[data-local-judge]').forEach(btn=>btn.onclick=()=>{
+    const p=localGame.players[Number(btn.dataset.localJudge)];
+    if(p.score!==undefined)return;
+    const field=$('localActual'+btn.dataset.localJudge),actual=Number(field.value);
+    if(field.value.trim()===''||!Number.isFinite(actual)||actual<0){alert('実際のコーラス数を入力してください。');return;}
+    const diff=Math.abs(p.answer.chorus-actual);
+    p.actualChorus=actual;
+    p.roundPoints=diff<1e-9?100:(Math.abs(diff-0.5)<1e-9?50:0);
+    p.totalPoints=(p.totalPoints||0)+p.roundPoints;
+    p.score=p.roundPoints;
+    renderLocalReview();
+  });
+  if(localGame.players.every(p=>p.score!==undefined)){
+    $('localRank').innerHTML='<h3>累計ランキング</h3>'+[...localGame.players].sort((a,b)=>b.totalPoints-a.totalPoints).map((p,i)=>'<div class="item"><b>'+(i+1)+'位 '+safeText(p.name)+'</b><b>'+p.totalPoints+'pt（今回 '+p.roundPoints+'pt）</b></div>').join('');
+    $('localAgain').disabled=false;
+    $('localAgain').onclick=()=>{
+      localGame.players.forEach(p=>{p.score=undefined;p.roundPoints=0;p.answer=null;p.actualChorus=null;});
+      localPos=0;
+      $('localResult').classList.add('hidden');
+      $('localPrompt').textContent='次の対戦です。これまでの累計ポイントは引き継がれます。順番に回答してください。';
+      showLocalTurn();
+    };
+  }
+}
 $('localSubmit').onclick=()=>{const chorus=Number($('localChorus').value),song=$('localSong').value.trim();if(!Number.isFinite(chorus)||chorus<=0){alert('コーラス数を入力してください。');return;}const p=localGame.players[localPos];p.answer={chorus,song};localPos++;if(localPos<localGame.players.length)showLocalTurn();else{$('localTurn').textContent='全員の回答完了';$('localSubmit').disabled=true;renderLocalReview();}};
 function onlineStatus(s){$('onlineStatus').textContent=s;}
 function closeOnline(){if(onlineAttemptTimer){clearInterval(onlineAttemptTimer);onlineAttemptTimer=null;}if(onlinePeer){onlinePeer.destroy();onlinePeer=null;}onlineConns.clear();onlinePlayers=[];onlineAnswers={};onlineStarted=false;onlineMySubmitted=false;onlineHost=false;onlineRoomCode='';onlineOwnerToken='';$('roomPanel').classList.add('hidden');$('onlinePlay').classList.add('hidden');$('onlineResults').classList.add('hidden');$('leaveRoom').classList.add('hidden');$('onlineReveal').classList.add('hidden');}
