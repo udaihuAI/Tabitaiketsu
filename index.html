@@ -621,25 +621,27 @@ $('localStart').onclick=()=>{const names=[...document.querySelectorAll('.local-n
 function showLocalTurn(){const p=localGame.players[localPos];$('localTurn').textContent=(localPos+1)+' / '+localGame.players.length+'　'+p.name+' の番';localPad.reset();$('localSong').value='';$('localSubmit').disabled=false;$('localSubmit').textContent='回答を確定して'+(localPos===localGame.players.length-1?'結果発表':'次の人へ');}
 function renderLocalReview(){
   $('localResult').classList.remove('hidden');
-  $('localResult').innerHTML='<div class="eyebrow">ROUND RESULT</div><h3>答え合わせ</h3><p class="muted">実際のコーラス数を入力してください。ピタリ一致で100pt、0.5差で50pt、それ以外は0ptです。</p>'+
-  localGame.players.map((p,i)=>'<div class="mp-box"><div class="rank-row"><b>'+safeText(p.name)+'</b><b>'+(p.score===undefined?'判定待ち':p.roundPoints+' pt')+'</b></div><p>予想：'+p.answer.chorus+'コーラス</p><p>曲名：'+safeText(p.answer.song||'未入力')+'</p>'+
-  (p.score===undefined?'<div class="field"><label for="localActual'+i+'">実際のコーラス数</label><input id="localActual'+i+'" type="number" min="0" step="0.5" placeholder="例：3.5"></div><button data-local-judge="'+i+'" class="primary">答え合わせ</button>':'<p>実際：'+p.actualChorus+'コーラス ／ 今回：'+p.roundPoints+'pt</p><p>累計：'+p.totalPoints+'pt</p>')+'</div>').join('')+
-  '<div id="localRank"></div><button id="localAgain" class="primary" '+(localGame.players.some(p=>p.score===undefined)?'disabled':'')+'>次の対戦へ</button>';
-  $('localResult').querySelectorAll('[data-local-judge]').forEach(btn=>btn.onclick=()=>{
-    const p=localGame.players[Number(btn.dataset.localJudge)];
-    if(p.score!==undefined)return;
-    const field=$('localActual'+btn.dataset.localJudge),actual=Number(field.value);
-    if(field.value.trim()===''||!Number.isFinite(actual)||actual<0){alert('実際のコーラス数を入力してください。');return;}
-    const diff=Math.abs(p.answer.chorus-actual);
-    p.actualChorus=actual;
-    p.roundPoints=diff<1e-9?100:(Math.abs(diff-0.5)<1e-9?50:0);
-    p.totalPoints=(p.totalPoints||0)+p.roundPoints;
-    p.score=p.roundPoints;
-    renderLocalReview();
-  });
-  if(localGame.players.every(p=>p.score!==undefined)){
+  const judged=localGame.players.every(p=>p.score!==undefined);
+  $('localResult').innerHTML='<div class="eyebrow">ROUND RESULT</div><h3>答え合わせ</h3><p class="muted">全員の予想を確認し、実際のコーラス数を1回だけ入力してください。ピタリ一致で100pt、0.5差で50pt、それ以外は0ptです。</p>'+
+  (!judged?'<div class="mp-box"><div class="field"><label for="localActualAll">実際のコーラス数（全員共通）</label><input id="localActualAll" type="number" min="0" step="0.5" placeholder="例：3.5"></div><button id="localJudgeAll" class="primary">全員を判定</button></div>':'<div class="mp-box"><b>実際のコーラス数：'+localGame.players[0].actualChorus+'コーラス</b></div>')+
+  localGame.players.map(p=>'<div class="mp-box"><div class="rank-row"><b>'+safeText(p.name)+'</b><b>'+(p.score===undefined?'判定待ち':p.roundPoints+' pt')+'</b></div><p>予想：'+p.answer.chorus+'コーラス</p><p>曲名：'+safeText(p.answer.song||'未入力')+'</p>'+
+  (p.score===undefined?'':'<p>実際：'+p.actualChorus+'コーラス ／ 今回：'+p.roundPoints+'pt</p><p>累計：'+p.totalPoints+'pt</p>')+'</div>').join('')+
+  '<div id="localRank"></div><button id="localAgain" class="primary" '+(!judged?'disabled':'')+'>次の対戦へ</button>';
+  if(!judged){
+    $('localJudgeAll').onclick=()=>{
+      const field=$('localActualAll'),actual=Number(field.value);
+      if(field.value.trim()===''||!Number.isFinite(actual)||actual<0){alert('実際のコーラス数を入力してください。');return;}
+      localGame.players.forEach(p=>{
+        const diff=Math.abs(p.answer.chorus-actual);
+        p.actualChorus=actual;
+        p.roundPoints=diff<1e-9?100:(Math.abs(diff-0.5)<1e-9?50:0);
+        p.totalPoints=(p.totalPoints||0)+p.roundPoints;
+        p.score=p.roundPoints;
+      });
+      renderLocalReview();
+    };
+  }else{
     $('localRank').innerHTML='<h3>累計ランキング</h3>'+[...localGame.players].sort((a,b)=>b.totalPoints-a.totalPoints).map((p,i)=>'<div class="item"><b>'+(i+1)+'位 '+safeText(p.name)+'</b><b>'+p.totalPoints+'pt（今回 '+p.roundPoints+'pt）</b></div>').join('');
-    $('localAgain').disabled=false;
     $('localAgain').onclick=()=>{
       localGame.players.forEach(p=>{p.score=undefined;p.roundPoints=0;p.answer=null;p.actualChorus=null;});
       localPos=0;
